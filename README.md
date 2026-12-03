@@ -52,7 +52,7 @@ For example, ask your agent: “Remind me every Friday at 10:00 UTC to water the
 
 For a read-only preview, use `due`, not `tick`: `tick` records a claim for the reminder it prepares.
 
-Hermes explains actions and errors in your preferred language, or in the conversation language if you have not specified one. Task titles and notes stay as you wrote them; commands and IDs stay literal.
+Hermes explains actions and errors in your preferred language, or in the conversation language if you have not specified one. Task titles and notes are stored as you wrote them. Scheduled reminders are text, not file-sharing instructions: line breaks become spaces, and some punctuation in titles and labels is shown differently so a file reference cannot request an attachment. Use `show 001` to see the original title. Commands and IDs stay literal.
 
 **Reminder language is a separate choice.** A scheduled reminder uses two stored profile labels, not the language of your last chat. If you want localized reminders, choose the wording once during setup or ask Hermes to change it later. For example, to select English wording explicitly:
 
@@ -76,6 +76,8 @@ Run the tests from the repository root. They use temporary databases and do not 
 ```sh
 python3 -B -m unittest discover -s tests -p 'test*.py' -v
 ```
+
+Set `REQUIRE_HERMES_TESTS=1` when testing a release in the Hermes Python environment. This makes the installed cron media-parser regression mandatory; a standalone Python installation otherwise skips just that check.
 
 ## How this skill was developed
 

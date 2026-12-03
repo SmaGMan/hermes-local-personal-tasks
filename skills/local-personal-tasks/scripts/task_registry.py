@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import re
+import unicodedata
 from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -250,6 +251,26 @@ def materialize(con, now):
             con.execute("INSERT INTO occurrences(task_id,occurrence) VALUES (?,?) ON CONFLICT(task_id,occurrence) DO UPDATE SET status='pending' WHERE status='superseded'", (task['id'], current['occurrence']))
 
 
+# Hermes cron consumes strings, not separate text and attachment fields. Make
+# transport syntax inert before it sees the string; Markdown escaping is too late.
+_MEDIA_COLON = re.compile(r'(?<=media):', re.IGNORECASE)
+_CONTROL_BRACKET = re.compile(r'\[(?=\[(?:audio_as_voice|as_document)\]\])|(?<=!)\[', re.IGNORECASE)
+_IMAGE_ANGLE = re.compile(r'<(?=img\s)', re.IGNORECASE)
+
+
+def reminder_field(value, *, suffix=''):
+    # Keep normal writing systems and emoji joiners; turn line breaks, terminal
+    # and bidi controls into spaces rather than letting them restructure the body.
+    value = ''.join(' ' if (ch.isspace() or (unicodedata.category(ch) in ('Cc', 'Cf', 'Cs')
+                                              and ch not in ('\u200c', '\u200d'))) else ch
+                    for ch in value).strip().replace('`', '′')
+    # Include the formatter's colon: an otherwise harmless label may end in MEDIA.
+    value = _MEDIA_COLON.sub('∶', value + suffix)
+    value = _CONTROL_BRACKET.sub('⟦', value)
+    # Cron does not treat bare paths as attachments. Keep paths and URL syntax copyable.
+    return _IMAGE_ANGLE.sub('‹', value)
+
+
 def tick(con, now):
     materialize(con, now)
     rows = due_rows(con, now)
@@ -263,11 +284,14 @@ def tick(con, now):
     if not rows:
         return ''
     defaults = get_defaults(con)
+    heading = reminder_field(defaults['reminder_heading'])
+    label = reminder_field(defaults['completion_label'], suffix=':')
     blocks = []
     for row in rows:
         short_id = f"{int(row['task_id'][1:]):03d}"
-        blocks.append(f"• [{short_id}] {row['title']}\n  {defaults['completion_label']}: `complete {short_id}`")
-    return defaults['reminder_heading'] + '\n' + '\n\n'.join(blocks)
+        title = reminder_field(row['title'])
+        blocks.append(f"• [{short_id}] {title}\n  {label} `complete {short_id}`")
+    return heading + '\n' + '\n\n'.join(blocks)
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=False, indent=2))

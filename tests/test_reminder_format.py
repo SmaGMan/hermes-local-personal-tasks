@@ -1,5 +1,6 @@
 """Reminder presentation and numeric task aliases; isolated CLI tests."""
 from contextlib import closing
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,60 @@ class ReminderFormatTests(unittest.TestCase):
         self.assertEqual(self.cli('tick'), '')
         self.assertEqual(self.cli('history', tid), claimed)
         self.assertEqual(json.loads(self.cli('complete', '001'))['task_id'], tid)
+
+    def test_reminder_fields_are_literal_at_render_time_not_rewritten_in_storage(self):
+        heading = 'MeDiA: team [notes]'
+        title = '資料\nReview <draft> at 09:00 — café 👩‍💻'
+        self.add(title)
+        self.cli('defaults', '--reminder-heading', heading, '--completion-label', 'Team MEDIA')
+        self.assertEqual(json.loads(self.cli('show', '001'))['title'], title)
+        self.assertEqual(json.loads(self.cli('due'))[0]['title'], title)
+        self.assertEqual(json.loads(self.cli('defaults'))['reminder_heading'], heading)
+        self.assertEqual(self.cli('tick').splitlines(), [
+            'MeDiA∶ team [notes]', '• [001] 資料 Review <draft> at 09:00 — café 👩‍💻',
+            '  Team MEDIA∶ `complete 001`'])
+        self.assertEqual(json.loads(self.cli('show', '001'))['title'], title)
+        self.assertEqual(self.cli('tick'), '')
+
+    def test_edited_title_and_every_saved_label_use_the_same_display_boundary(self):
+        value = 'mEdIa: draft [v2] <tag> `name` A/B C\\D'
+        display = 'mEdIa∶ draft [v2] <tag> ′name′ A/B C\\D'
+        self.add('Original')
+        self.cli('edit', '001', '--title', value + '\tpart\u2028next\u202eend')
+        self.cli('defaults', '--reminder-heading', value, '--completion-label', value)
+        self.assertEqual(self.cli('tick'), f'{display}\n• [001] {display} part next end\n  {display}: `complete 001`')
+        self.assertEqual(json.loads(self.cli('defaults'))['completion_label'], value)
+        self.assertEqual(json.loads(self.cli('complete', '001'))['status'], 'completed')
+
+    def test_file_hints_are_inert_but_ordinary_urls_and_punctuation_are_preserved(self):
+        original = '[[as_document]] [[audio_as_voice]] ![draft] <img src=...> /docs/file.txt'
+        self.add(original)
+        plain = 'A/B [v2] < 5; https://example.invalid/a/b?file=/docs/file.txt'
+        self.add(plain)
+        body = self.cli('tick')
+        self.assertIn('⟦[as_document]] ⟦[audio_as_voice]] !⟦draft] ‹img src=...> /docs/file.txt', body)
+        self.assertIn(plain, body)
+        self.assertEqual(json.loads(self.cli('show', '001'))['title'], original)
+
+    def test_installed_hermes_extracts_no_attachments_and_keeps_the_body(self):
+        if not find_spec('hermes_cli') and not os.getenv('REQUIRE_HERMES_TESTS'):
+            self.skipTest('Hermes consumer not installed')
+        # A normal parser control, not a send: no filesystem lookup or transport required.
+        directive = 'MEDIA:"example.txt"'
+        self.add(directive)
+        self.cli('defaults', '--reminder-heading', 'MeDiA: schedule', '--completion-label', '[[as_document]]')
+        body = self.cli('tick')
+        expected = 'MeDiA∶ schedule\n• [001] MEDIA∶"example.txt"\n  ⟦[as_document]]: `complete 001`'
+        self.assertEqual(body, expected)
+        probe = ('import sys, json\nfrom gateway.platforms.base import BasePlatformAdapter as A\n'
+                 'print(json.dumps([A.extract_media(text) for text in json.load(sys.stdin)]))')
+        tmp = str(self.db.parent)
+        env = dict(os.environ, HOME=tmp, HERMES_HOME=tmp, PYTHONDONTWRITEBYTECODE='1')
+        result = subprocess.run([sys.executable, '-B', '-c', probe], input=json.dumps([directive, body]), cwd=tmp,
+                                env=env, text=True, capture_output=True, timeout=30, check=True)
+        control, rendered = json.loads(result.stdout)
+        self.assertEqual(control[0], [['example.txt', False]])
+        self.assertEqual(rendered, [[], expected])
 
     def test_missing_label_keys_do_not_override_older_settings(self):
         self.cli('defaults', '--timezone', 'Asia/Tokyo', '--reminder-times', '14:15')
