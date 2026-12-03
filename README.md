@@ -63,7 +63,7 @@ python3 "$SKILL/scripts/task_registry.py" defaults
 
 Check `reminder_heading` and `completion_label` in the output. Enter the labels as plain text: use `Complete`, not `Complete:`. The formatter adds the colon and space before the literal command, producing “Complete: `complete 001`”. Changing chat language does not change these settings or translate your tasks.
 
-To enable delivery, choose the time zone, reminder times and delivery channel separately. The [setup and maintenance guide](skills/local-personal-tasks/references/setup.md) covers installing and checking the wrapper, creating **one** script-only cron job, and updating or removing the skill without losing the database. Tasks and history live outside the skill at `$HERMES_HOME/local-personal-tasks/tasks.sqlite3`.
+To enable delivery, choose the time zone, reminder times and delivery channel separately. The [setup and maintenance guide](skills/local-personal-tasks/references/setup.md) covers installing and checking the wrapper, creating **one** script-only cron job, and updating or removing the skill without losing the database. Tasks and history live outside the skill at `$HERMES_HOME/local-personal-tasks/tasks.sqlite3`. On creation, the data directory is private (0700) and the database file is owner read/write (0600), independent of the process umask; permissions of an existing installation are never changed.
 
 ## Repository layout and tests
 

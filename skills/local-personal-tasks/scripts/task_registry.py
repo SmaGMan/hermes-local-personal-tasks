@@ -2,7 +2,7 @@
 """Track personal tasks, record completions, and manage reminders."""
 import argparse
 import calendar
-from contextlib import closing
+from contextlib import closing, suppress
 import json
 import os
 import sqlite3
@@ -411,6 +411,16 @@ def get_task(con, task_id):
     return result
 
 
+def _make_private(path, mode):
+    """Best-effort owner-only permissions for newly created data.
+
+    Ignores filesystems without POSIX modes (Windows, some mounts); an existing
+    installation is never chmod'ed, only paths created by this run.
+    """
+    with suppress(OSError):
+        os.chmod(path, mode)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--db', default=DEFAULT_DB)
@@ -491,8 +501,18 @@ def main():
                 con.execute('BEGIN')
                 emit(due_rows(con, now))
             return
-        Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+        db_path = Path(args.db)
+        data_dir_is_new = not db_path.parent.is_dir()
+        db_is_new = not db_path.exists()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(args.db, timeout=10)) as con, con:
+            # Personal data is private by default: a new data directory gets 0700 and
+            # a new database 0600, independent of the process umask. Paths that
+            # already existed keep the permissions the user chose.
+            if data_dir_is_new:
+                _make_private(db_path.parent, 0o700)
+            if db_is_new:
+                _make_private(db_path, 0o600)
             con.row_factory = sqlite3.Row
             con.execute('PRAGMA busy_timeout=10000')
             con.execute('PRAGMA journal_mode=DELETE')

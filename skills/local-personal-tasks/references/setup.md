@@ -8,7 +8,7 @@ SKILL="$HERMES_HOME/skills/productivity/local-personal-tasks"
 python3 "$SKILL/scripts/task_registry.py" --help
 ```
 
-The database lives **outside the skill**, at `$HERMES_HOME/local-personal-tasks/tasks.sqlite3`. On a fresh installation, run `python3 "$SKILL/scripts/task_registry.py" init`. Do not recreate an existing registry when upgrading. A new registry defaults to 09:00 UTC and has no delivery destination. Use `defaults` to inspect the effective settings; changing them is optional. For example, `defaults --timezone Asia/Tokyo --reminder-times 09:00,18:00` sets schedule defaults for **future tasks**. To override them for one task, pass the time zone and reminder times when creating it.
+The database lives **outside the skill**, at `$HERMES_HOME/local-personal-tasks/tasks.sqlite3`. On a fresh installation, run `python3 "$SKILL/scripts/task_registry.py" init`. Do not recreate an existing registry when upgrading. A new data directory is created private (0700) and a new database file owner read/write (0600), whatever the process umask is; the engine never changes permissions of an existing directory or database, so deliberate shared access stays as configured. A new registry defaults to 09:00 UTC and has no delivery destination. Use `defaults` to inspect the effective settings; changing them is optional. For example, `defaults --timezone Asia/Tokyo --reminder-times 09:00,18:00` sets schedule defaults for **future tasks**. To override them for one task, pass the time zone and reminder times when creating it.
 
 ## Choose the reminder wording
 

@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import stat
 
 from skill_paths import SKILL_ROOT
 import shutil
@@ -44,6 +45,37 @@ class PortableTests(unittest.TestCase):
         self.cli(*args, 'defaults', '--timezone', 'Asia/Tokyo', '--reminder-times', '14:15,19:30')
         task = json.loads(self.cli(*args, 'add', '--once', '--start', '2000-01-01', '--title', 'Example'))
         self.assertEqual((task['target'], task['timezone'], task['reminder_times']), ('', 'Asia/Tokyo', ['14:15', '19:30']))
+
+    @unittest.skipUnless(os.name == 'posix', 'permission mode check requires POSIX')
+    def test_new_database_and_data_directory_are_private_under_any_umask(self):
+        # The engine must not rely on the process umask for personal data permissions.
+        for umask in (0o022, 0o077):
+            with tempfile.TemporaryDirectory() as td:
+                profile = Path(td) / 'profile'
+                db = profile / 'local-personal-tasks' / 'tasks.sqlite3'
+                env = dict(self.env, HERMES_HOME=str(profile))
+                subprocess.check_output([sys.executable, ENGINE, '--db', str(db), 'init'], env=env,
+                                        text=True, timeout=20, preexec_fn=lambda: os.umask(umask))
+                self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600, oct(umask))
+                self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o700, oct(umask))
+                # A follow-up command keeps the private modes and does not loosen them.
+                subprocess.check_output([sys.executable, ENGINE, '--db', str(db), 'add', '--once',
+                                         '--start', '2000-01-01', '--title', 'Пример'], env=env,
+                                        text=True, timeout=20, preexec_fn=lambda: os.umask(umask))
+                self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600, oct(umask))
+                self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o700, oct(umask))
+
+    @unittest.skipUnless(os.name == 'posix', 'permission mode check requires POSIX')
+    def test_existing_database_permissions_are_never_changed(self):
+        # An existing installation (shared group access, deliberate 0644) must stay as the user set it.
+        self.cli('init')
+        db = Path(self.db)
+        db.parent.chmod(0o755)
+        db.chmod(0o644)
+        subprocess.check_output([sys.executable, ENGINE, 'init'], env=self.env, text=True,
+                                timeout=20, preexec_fn=lambda: os.umask(0o022))
+        self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o755)
 
     def test_reminder_labels_are_profile_local(self):
         other = dict(self.env, HERMES_HOME=str(self.profile.parent / 'other-profile'))
